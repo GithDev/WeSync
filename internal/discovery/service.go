@@ -184,6 +184,9 @@ func (s *Service) Run(ctx context.Context) error {
 			// ourselves — so presence reflects what we hear, not our own state.
 			now := time.Now()
 			s.mu.Lock()
+			if _, known := s.lastSeen[peer.SID]; !known {
+				log.Printf("discovery: hearing %s (%s)", peer.Addr, peer.SID)
+			}
 			s.lastSeen[peer.SID] = now
 			if peer.Addr != "" {
 				s.lastSeenAddr[peer.Addr] = now

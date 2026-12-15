@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"syscall"
 
 	"golang.org/x/net/ipv4"
 )
@@ -26,44 +27,12 @@ func (l *Listener) Run(ctx context.Context, peers chan<- Peer) error {
 	}
 
 	pc := ipv4.NewPacketConn(conn)
-	group := net.ParseIP(MulticastAddr)
+	group := net.ParseIP(MulticastAddr).To4()
 
-	// Joining multicast groups on Android is finicky:
-	//   - net.Interfaces() returns wlan0, but Flags often DOESN'T include
-	//     FlagMulticast even though wlan0 supports it — netlink reports
-	//     different bits than glibc does. So we no longer filter on it.
-	//   - JoinGroup with nil iface lets the kernel pick the default route,
-	//     which is what we usually want on a mobile device with one wifi
-	//     interface anyway.
-	// Strategy: try nil first; if that fails, walk every interface and
-	// log which ones rejected us — silent "0 interfaces joined" was the
-	// worst failure mode the first time this broke.
-	joined := 0
-	if err := pc.JoinGroup(nil, &net.UDPAddr{IP: group}); err == nil {
-		joined++
-	} else {
-		log.Printf("discovery: JoinGroup(nil) failed: %v", err)
-	}
-
-	ifaces, _ := net.Interfaces()
-	for _, iface := range ifaces {
-		if iface.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		if iface.Flags&net.FlagUp == 0 {
-			continue
-		}
-		if err := pc.JoinGroup(&iface, &net.UDPAddr{IP: group}); err == nil {
-			joined++
-		} else {
-			log.Printf("discovery: JoinGroup(%s) failed: %v", iface.Name, err)
-		}
-	}
-	if joined == 0 {
+	if !joinMulticast(conn, pc, group) {
 		conn.Close()
 		return fmt.Errorf("discovery: could not join multicast group on any interface")
 	}
-	log.Printf("discovery: joined multicast group on %d interface(s)", joined)
 	pc.SetMulticastLoopback(true)
 
 	// Close the socket when the context is cancelled OR when this function
@@ -112,4 +81,76 @@ func (l *Listener) Run(ctx context.Context, peers chan<- Peer) error {
 			return nil
 		}
 	}
+}
+
+func joinMulticast(conn net.PacketConn, pc *ipv4.PacketConn, group net.IP) bool {
+	joined := 0
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		log.Printf("discovery: interface list unavailable: %v", err)
+	}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagLoopback != 0 || iface.Flags&net.FlagUp == 0 {
+			continue
+		}
+		if err := pc.JoinGroup(&iface, &net.UDPAddr{IP: group}); err != nil {
+			log.Printf("discovery: JoinGroup(%s) failed: %v", iface.Name, err)
+			continue
+		}
+		joined++
+	}
+	if joined > 0 {
+		log.Printf("discovery: joined multicast group on %d interface(s)", joined)
+	}
+
+	if local, err := outboundIPv4(group); err != nil {
+		if joined == 0 {
+			log.Printf("discovery: no outbound IPv4 address: %v", err)
+		}
+	} else if err := joinOnAddr(conn, group, local); err != nil {
+		if joined == 0 {
+			log.Printf("discovery: join via %s failed: %v", local, err)
+		}
+	} else {
+		log.Printf("discovery: joined multicast group via %s", local)
+		joined++
+	}
+	if joined > 0 {
+		return true
+	}
+
+	if err := pc.JoinGroup(nil, &net.UDPAddr{IP: group}); err != nil {
+		log.Printf("discovery: JoinGroup(default) failed: %v", err)
+		return false
+	}
+	log.Printf("discovery: joined multicast group on the default interface")
+	return true
+}
+
+func outboundIPv4(group net.IP) (net.IP, error) {
+	c, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: group, Port: MulticastPort})
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	ip := c.LocalAddr().(*net.UDPAddr).IP.To4()
+	if ip == nil || ip.IsUnspecified() || ip.IsLoopback() {
+		return nil, fmt.Errorf("unusable local address %v", c.LocalAddr())
+	}
+	return ip, nil
+}
+
+func joinOnAddr(conn net.PacketConn, group, local net.IP) error {
+	sc, ok := conn.(syscall.Conn)
+	if !ok {
+		return fmt.Errorf("socket does not expose a raw connection")
+	}
+	raw, err := sc.SyscallConn()
+	if err != nil {
+		return err
+	}
+	mreq := &syscall.IPMreq{}
+	copy(mreq.Multiaddr[:], group)
+	copy(mreq.Interface[:], local)
+	return joinGroupByAddr(raw, mreq)
 }
