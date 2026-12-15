@@ -175,14 +175,22 @@ func bodySizeMiddleware(next http.Handler) http.Handler {
 
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		if !isLocalHost(r.Host) {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
 		origin := r.Header.Get("Origin")
-		if origin != "" && isLocalOrigin(origin) {
+		if origin != "" && !isLocalOrigin(origin) {
+			http.Error(w, "forbidden origin", http.StatusForbidden)
+			return
+		}
+		if origin != "" {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 		}
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("X-Frame-Options", "DENY")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -219,9 +227,19 @@ func isLocalOrigin(origin string) bool {
 	if err != nil {
 		return false
 	}
-	h := u.Hostname()
-	// Accept localhost, loopback IPs, and *.localhost (covers wails://wails.localhost
-	// used by the Wails WebView2 runtime on Windows).
+	return isLocalHostname(u.Hostname())
+}
+
+func isLocalHost(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return isLocalHostname(strings.Trim(host, "[]"))
+}
+
+// Accept localhost, loopback IPs, and *.localhost (covers wails://wails.localhost
+// used by the Wails WebView2 runtime on Windows).
+func isLocalHostname(h string) bool {
 	return h == "localhost" || h == "127.0.0.1" || h == "::1" ||
 		strings.HasSuffix(h, ".localhost")
 }

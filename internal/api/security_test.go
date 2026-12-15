@@ -18,6 +18,7 @@ func TestCORS_LocalhostAllowed(t *testing.T) {
 		"http://[::1]:8080",
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+		req.Host = "localhost:47820"
 		req.Header.Set("Origin", origin)
 		w := httptest.NewRecorder()
 		corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -36,14 +37,46 @@ func TestCORS_LanOriginBlocked(t *testing.T) {
 		"http://evil.com",
 		"https://attacker.example",
 	} {
-		req := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+		req := httptest.NewRequest(http.MethodPost, "/api/exit", strings.NewReader("{}"))
+		req.Host = "localhost:47820"
 		req.Header.Set("Origin", origin)
+		req.Header.Set("Content-Type", "text/plain")
+		w := httptest.NewRecorder()
+		called := false
+		corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			called = true
+		})).ServeHTTP(w, req)
+		if called || w.Code != http.StatusForbidden {
+			t.Errorf("origin %q: expected 403 without reaching handler, got %d (called=%v)", origin, w.Code, called)
+		}
+		if w.Header().Get("Access-Control-Allow-Origin") != "" {
+			t.Errorf("origin %q: ACAO header should NOT be set for non-localhost origins", origin)
+		}
+	}
+}
+
+func TestCORS_DNSRebindingHostBlocked(t *testing.T) {
+	for _, host := range []string{"evil.com:47820", "192.168.1.5:47820", "localhost.evil.com"} {
+		req := httptest.NewRequest(http.MethodGet, "/api/folders", nil)
+		req.Host = host
+		w := httptest.NewRecorder()
+		called := false
+		corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			called = true
+		})).ServeHTTP(w, req)
+		if called || w.Code != http.StatusForbidden {
+			t.Errorf("host %q: expected 403 without reaching handler, got %d", host, w.Code)
+		}
+	}
+	for _, host := range []string{"localhost:47820", "127.0.0.1:47820", "[::1]:47820", "wails.localhost"} {
+		req := httptest.NewRequest(http.MethodGet, "/api/folders", nil)
+		req.Host = host
 		w := httptest.NewRecorder()
 		corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
 		})).ServeHTTP(w, req)
-		if w.Header().Get("Access-Control-Allow-Origin") != "" {
-			t.Errorf("origin %q: ACAO header should NOT be set for non-localhost origins", origin)
+		if w.Code != http.StatusOK {
+			t.Errorf("host %q: expected pass-through, got %d", host, w.Code)
 		}
 	}
 }
@@ -51,6 +84,7 @@ func TestCORS_LanOriginBlocked(t *testing.T) {
 func TestCORS_NoOrigin_Passthrough(t *testing.T) {
 	// Direct API calls (curl, native apps) have no Origin header — should pass through.
 	req := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	req.Host = "localhost:47820"
 	w := httptest.NewRecorder()
 	called := false
 	corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -64,6 +98,7 @@ func TestCORS_NoOrigin_Passthrough(t *testing.T) {
 
 func TestCORS_Preflight_Returns204(t *testing.T) {
 	req := httptest.NewRequest(http.MethodOptions, "/api/status", nil)
+	req.Host = "localhost:47820"
 	req.Header.Set("Origin", "http://localhost:5173")
 	w := httptest.NewRecorder()
 	handlerCalled := false
@@ -101,6 +136,7 @@ func TestBodyLimit_OversizedRequestRejected(t *testing.T) {
 
 func TestSecurityHeaders_Present(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	req.Host = "localhost:47820"
 	w := httptest.NewRecorder()
 	corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

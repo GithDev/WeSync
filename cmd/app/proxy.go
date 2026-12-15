@@ -24,6 +24,11 @@ import (
 func newProxy(app *App, targetURL string) http.Handler {
 	target, _ := url.Parse(targetURL)
 	httpProxy := httputil.NewSingleHostReverseProxy(target)
+	director := httpProxy.Director
+	httpProxy.Director = func(r *http.Request) {
+		director(r)
+		r.Host = target.Host
+	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Show loading page while backend is initialising.
@@ -108,6 +113,7 @@ func proxyWebSocket(w http.ResponseWriter, r *http.Request, backendHost string) 
 	}
 	defer client.Close()
 
+	r.Host = backendHost
 	if err := r.Write(backend); err != nil {
 		log.Printf("ws proxy: write request: %v", err)
 		return
