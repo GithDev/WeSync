@@ -37,8 +37,9 @@ Section "WeSync" SecMain
   ; before attempting to overwrite the binary files.
   DeleteRegValue HKCU "${AUTORUN_KEY}" "WeSync"
   DeleteRegValue HKCU "${AUTORUN_KEY}" "WeSync App"
-  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -Command "\"wesync\",\"wesync-app\" | ForEach-Object { Get-Process $$_ -ErrorAction SilentlyContinue | ForEach-Object { $$_.Kill(); $$_.WaitForExit(5000) } }"'
-  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -Command "Get-Process syncthing -ErrorAction SilentlyContinue | Where-Object { $$_.Path -like \"*WeSync*\" } | ForEach-Object { $$_.Kill(); $$_.WaitForExit(3000) }"'
+  nsExec::Exec 'taskkill /F /IM wesync.exe'
+  nsExec::Exec 'taskkill /F /IM wesync-app.exe'
+  Sleep 2000
 
   ; 1. Install binaries and start an install log
   SetOutPath "$INSTDIR"
@@ -49,42 +50,13 @@ Section "WeSync" SecMain
   FileWrite $R1 "=== WeSync ${APP_VERSION} installed ===$\r$\n"
   FileClose $R1
 
-  ; 2. Firewall rules — one single UAC prompt, waited synchronously.
-  ;
-  ; IMPORTANT: We use PowerShell Start-Process -Verb RunAs -Wait so the installer
-  ; blocks until all rules are applied BEFORE WeSync starts listening (step 4).
-  ; Without -Wait the rules arrive after WeSync is already up and Windows shows
-  ; its own "allow/block" dialog even though we just added the rules.
-  ;
-  ; Rules:
-  ;   WeSync Peer        TCP inbound to wesync.exe (peer wire, any port)
-  ;   WeSync Discovery   UDP inbound to wesync.exe — covers WeSync's own multicast
-  ;                      discovery (UDP 21026) and any future port. Program-scoped,
-  ;                      NOT port 21027: that was a stale Syncthing port that never
-  ;                      matched WeSync's listener, so inbound announces were blocked.
-  ;   Syncthing Discovery UDP 21027 (Syncthing's own LAN discovery — a separate exe,
-  ;                      so it needs a port rule, not the wesync.exe program rule)
-  ;   WeSync Sync TCP    TCP 22000 (Syncthing BEP block-exchange protocol)
-  ;   WeSync Sync QUIC   UDP 22000 (Syncthing QUIC transport, newer versions)
+  ; 2. Firewall rules — one UAC prompt for WeSync itself, waited synchronously so
+  ; the rules exist before WeSync starts listening in step 4.
   DetailPrint "Configuring firewall (one admin prompt)..."
-  FileOpen $R0 "$TEMP\wesync-fw.bat" w
-  FileWrite $R0 "@echo off$\r$\n"
-  FileWrite $R0 "netsh advfirewall firewall delete rule name=$\"WeSync Peer$\"          >nul 2>nul$\r$\n"
-  FileWrite $R0 "netsh advfirewall firewall delete rule name=$\"WeSync Discovery$\"     >nul 2>nul$\r$\n"
-  FileWrite $R0 "netsh advfirewall firewall delete rule name=$\"Syncthing Discovery$\"  >nul 2>nul$\r$\n"
-  FileWrite $R0 "netsh advfirewall firewall delete rule name=$\"WeSync Sync TCP$\"      >nul 2>nul$\r$\n"
-  FileWrite $R0 "netsh advfirewall firewall delete rule name=$\"WeSync Sync QUIC$\"     >nul 2>nul$\r$\n"
-  FileWrite $R0 "netsh advfirewall firewall delete rule name=$\"WeSync Syncthing Sync$\" >nul 2>nul$\r$\n"
-  FileWrite $R0 "netsh advfirewall firewall add rule name=$\"WeSync Peer$\"        program=$\"$INSTDIR\wesync.exe$\" protocol=TCP  dir=in action=allow profile=any >nul$\r$\n"
-  FileWrite $R0 "netsh advfirewall firewall add rule name=$\"WeSync Discovery$\"   program=$\"$INSTDIR\wesync.exe$\" protocol=UDP  dir=in action=allow profile=any >nul$\r$\n"
-  FileWrite $R0 "netsh advfirewall firewall add rule name=$\"Syncthing Discovery$\" protocol=UDP  dir=in localport=21027 action=allow profile=any >nul$\r$\n"
-  FileWrite $R0 "netsh advfirewall firewall add rule name=$\"WeSync Sync TCP$\"    protocol=TCP  dir=in localport=22000 action=allow profile=any >nul$\r$\n"
-  FileWrite $R0 "netsh advfirewall firewall add rule name=$\"WeSync Sync QUIC$\"   protocol=UDP  dir=in localport=22000 action=allow profile=any >nul$\r$\n"
-  FileClose $R0
-  ; Start-Process -Verb RunAs -Wait: elevation + synchronous wait.
-  ; PowerShell blocks until cmd.exe exits, so NSIS blocks until all rules are set.
-  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -Command "Start-Process -FilePath cmd.exe -ArgumentList @(\"/C\",\"call\",\"$TEMP\wesync-fw.bat\") -Verb RunAs -Wait -WindowStyle Hidden"'
-  Delete "$TEMP\wesync-fw.bat"
+  Delete "$INSTDIR\data\firewall.ok"
+  ExecShellWait "runas" "$INSTDIR\wesync.exe" "firewall install"
+  IfFileExists "$INSTDIR\data\firewall.ok" +2
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Firewall rules were not configured. Windows will ask for network access the first time WeSync connects."
 
   ; 3. Register WeSync to start at login (visible in Task Manager > Startup)
   ;   WeSync     — the headless backend + Syncthing (the sync engine).
@@ -131,6 +103,10 @@ Section "Uninstall"
 
   ; Remove application binaries.
   ; Your actual synced files are never touched.
+  ExecShellWait "runas" "$INSTDIR\wesync.exe" "firewall remove"
+  Delete "$INSTDIR\syncthing.exe"
+  Delete "$INSTDIR\syncthing.exe.new-*"
+  Delete "$INSTDIR\syncthing.exe.old"
   Delete "$INSTDIR\wesync.exe"
   Delete "$INSTDIR\wesync-app.exe"
   Delete "$INSTDIR\uninstall.exe"
@@ -155,16 +131,4 @@ Section "Uninstall"
 
   DeleteRegKey HKCU "${REG_KEY}"
 
-  ; Remove firewall rules added at install time.
-  FileOpen $R0 "$TEMP\wesync-fw-remove.bat" w
-  FileWrite $R0 "@echo off$\r$\n"
-  FileWrite $R0 "netsh advfirewall firewall delete rule name=$\"WeSync Peer$\"         >nul 2>nul$\r$\n"
-  FileWrite $R0 "netsh advfirewall firewall delete rule name=$\"WeSync Discovery$\"    >nul 2>nul$\r$\n"
-  FileWrite $R0 "netsh advfirewall firewall delete rule name=$\"Syncthing Discovery$\" >nul 2>nul$\r$\n"
-  FileWrite $R0 "netsh advfirewall firewall delete rule name=$\"WeSync Sync TCP$\"     >nul 2>nul$\r$\n"
-  FileWrite $R0 "netsh advfirewall firewall delete rule name=$\"WeSync Sync QUIC$\"    >nul 2>nul$\r$\n"
-  FileWrite $R0 "netsh advfirewall firewall delete rule name=$\"WeSync Syncthing Sync$\" >nul 2>nul$\r$\n"
-  FileClose $R0
-  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -Command "Start-Process -FilePath cmd.exe -ArgumentList @(\"/C\",\"call\",\"$TEMP\wesync-fw-remove.bat\") -Verb RunAs -Wait -WindowStyle Hidden"'
-  Delete "$TEMP\wesync-fw-remove.bat"
 SectionEnd

@@ -17,7 +17,9 @@
 package stmanager
 
 import (
+	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -102,27 +104,57 @@ func FindSyncthing() (string, error) {
 		}
 		return SyncthingPathOverride, nil
 	}
-	dir, err := ExeDir()
+	path, err := syncthingNextToExe()
 	if err != nil {
 		return "", err
 	}
-	name := "syncthing"
-	if runtime.GOOS == "windows" {
-		name = "syncthing.exe"
-	}
-	path := filepath.Join(dir, name)
 	if _, err := os.Stat(path); err != nil {
 		return "", fmt.Errorf("syncthing not found at %s", path)
 	}
 	return path, nil
 }
 
-// ExtractEmbedded writes the embedded Syncthing binary next to wesync if it
-// doesn't already exist. Returns the path to the extracted binary.
 func ExtractEmbedded(data []byte) (string, error) {
 	if len(data) == 0 {
-		return "", fmt.Errorf("no embedded Syncthing binary for this platform")
+		return "", errors.New("no embedded Syncthing binary for this platform")
 	}
+	path, err := syncthingNextToExe()
+	if err != nil {
+		return "", err
+	}
+	os.Remove(path + ".old") //nolint:errcheck
+
+	_, statErr := os.Stat(path)
+	exists := statErr == nil
+	if exists && sameContent(path, data) {
+		return path, nil
+	}
+	if exists {
+		log.Printf("stmanager: replacing outdated Syncthing at %s", path)
+		killByPath(path)
+	} else {
+		log.Printf("stmanager: extracting bundled Syncthing to %s", path)
+	}
+	if err := replaceFile(path, data); err != nil {
+		if exists {
+			log.Printf("stmanager: could not replace Syncthing, keeping the existing one: %v", err)
+			return path, nil
+		}
+		return "", fmt.Errorf("extract syncthing: %w", err)
+	}
+	return path, nil
+}
+
+func sameContent(path string, data []byte) bool {
+	info, err := os.Stat(path)
+	if err != nil || info.Size() != int64(len(data)) {
+		return false
+	}
+	current, err := os.ReadFile(path)
+	return err == nil && bytes.Equal(current, data)
+}
+
+func syncthingNextToExe() (string, error) {
 	dir, err := ExeDir()
 	if err != nil {
 		return "", err
@@ -131,15 +163,42 @@ func ExtractEmbedded(data []byte) (string, error) {
 	if runtime.GOOS == "windows" {
 		name = "syncthing.exe"
 	}
-	path := filepath.Join(dir, name)
-	if _, err := os.Stat(path); err == nil {
-		return path, nil // already extracted
+	return filepath.Join(dir, name), nil
+}
+
+func replaceFile(path string, data []byte) error {
+	tmp, err := writeTemp(filepath.Dir(path), filepath.Base(path)+".new-*", data)
+	if err != nil {
+		return err
 	}
-	log.Printf("stmanager: extracting bundled Syncthing to %s", path)
-	if err := os.WriteFile(path, data, 0755); err != nil {
-		return "", fmt.Errorf("extract syncthing: %w", err)
+	if err := os.Rename(tmp, path); err == nil {
+		return nil
 	}
-	return path, nil
+	old := path + ".old"
+	if err := os.Rename(path, old); err != nil {
+		os.Remove(tmp) //nolint:errcheck
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Rename(old, path) //nolint:errcheck
+		os.Remove(tmp)       //nolint:errcheck
+		return err
+	}
+	return nil
+}
+
+func writeTemp(dir, pattern string, data []byte) (string, error) {
+	f, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", err
+	}
+	_, writeErr := f.Write(data)
+	closeErr := f.Close()
+	if err := errors.Join(writeErr, closeErr, os.Chmod(f.Name(), 0o755)); err != nil {
+		os.Remove(f.Name()) //nolint:errcheck
+		return "", err
+	}
+	return f.Name(), nil
 }
 
 // home is the Syncthing home directory inside WeSync's shared data dir.
@@ -372,9 +431,6 @@ func killOurSyncthing(stExe string) {
 	if err != nil {
 		return
 	}
-	// Use os.FindProcess-style check: walk processes, kill matching path.
-	// Cross-platform: on Windows we use taskkill with a path filter via PowerShell.
-	// On Linux/macOS we use pkill with the full path.
 	killByPath(abs)
 }
 

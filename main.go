@@ -22,6 +22,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "firewall" {
+		os.Exit(firewallMain(os.Args[2]))
+	}
+
 	// --syncthing-service: run only the embedded Syncthing subprocess as a
 	// Windows Service (SYSTEM account). WeSync API is NOT started.
 	for _, arg := range os.Args[1:] {
@@ -44,12 +48,9 @@ func runSyncthingService() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	stExe, err := stmanager.FindSyncthing()
+	stExe, err := locateSyncthing()
 	if err != nil {
-		stExe, err = stmanager.ExtractEmbedded(syncthingBin)
-		if err != nil {
-			log.Fatalf("syncthing unavailable: %v", err)
-		}
+		log.Fatalf("syncthing unavailable: %v", err)
 	}
 	if err := stmanager.EnsureReady(stExe); err != nil {
 		log.Fatalf("syncthing setup: %v", err)
@@ -117,12 +118,9 @@ func run() {
 	defer stop()
 
 	if *stKey == "" {
-		stExe, err := stmanager.FindSyncthing()
+		stExe, err := locateSyncthing()
 		if err != nil {
-			stExe, err = stmanager.ExtractEmbedded(syncthingBin)
-			if err != nil {
-				log.Fatalf("syncthing unavailable: %v", err)
-			}
+			log.Fatalf("syncthing unavailable: %v", err)
 		}
 		if err := stmanager.EnsureReady(stExe); err != nil {
 			log.Fatalf("prepare syncthing: %v", err)
@@ -232,4 +230,11 @@ func envInt(key string, fallback int) int {
 func envBool(key string) bool {
 	v := os.Getenv(key)
 	return v == "1" || v == "true" || v == "yes"
+}
+
+func locateSyncthing() (string, error) {
+	if len(syncthingBin) > 0 && stmanager.SyncthingPathOverride == "" {
+		return stmanager.ExtractEmbedded(syncthingBin)
+	}
+	return stmanager.FindSyncthing()
 }
