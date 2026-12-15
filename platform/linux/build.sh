@@ -86,10 +86,14 @@ build_gui() {
 # BEFORE wesync.exe is built, because embed_syncthing_windows.go embeds it via
 # //go:embed dist/windows/syncthing.exe. /out is mounted to the same host dir as
 # /src/dist/windows, so writing here makes the embed resolve.
+syncthing_cached() {
+    [ "${SYNCTHING_FORCE:-0}" != "1" ] && [ -f "$1" ] && [ "$(cat "$1.version" 2>/dev/null)" = "$SYNCTHING_VERSION" ]
+}
+
 fetch_syncthing_windows() {
     local out="/out/syncthing.exe"
-    if [ -f "$out" ] && [ "${SYNCTHING_FORCE:-0}" != "1" ]; then
-        echo "[win] syncthing.exe already present (set SYNCTHING_FORCE=1 to refresh)"
+    if syncthing_cached "$out"; then
+        echo "[win] syncthing ${SYNCTHING_VERSION} already present"
         return
     fi
     local name="syncthing-windows-amd64-${SYNCTHING_VERSION}"
@@ -98,6 +102,7 @@ fetch_syncthing_windows() {
     curl -fsSL "$url" -o /tmp/st.zip
     unzip -oq /tmp/st.zip -d /tmp
     cp "/tmp/${name}/syncthing.exe" "$out"
+    echo "$SYNCTHING_VERSION" > "$out.version"
     echo "[win]   -> /out/syncthing.exe (embedded into wesync.exe)"
 }
 
@@ -160,8 +165,8 @@ build_windows() {
 # alongside it / in PATH).
 fetch_syncthing() {
     local out="/out/syncthing"
-    if [ -f "$out" ] && [ "${SYNCTHING_FORCE:-0}" != "1" ]; then
-        echo "[linux] syncthing already present (set SYNCTHING_FORCE=1 to refresh)"
+    if syncthing_cached "$out"; then
+        echo "[linux] syncthing ${SYNCTHING_VERSION} already present"
         return
     fi
     local name="syncthing-linux-${SYNCTHING_ARCH}-${SYNCTHING_VERSION}"
@@ -171,6 +176,7 @@ fetch_syncthing() {
     tar -xzf /tmp/st.tgz -C /tmp
     cp "/tmp/${name}/syncthing" "$out"
     chmod +x "$out"
+    echo "$SYNCTHING_VERSION" > "$out.version"
     echo "[linux]   -> /out/syncthing"
 }
 
