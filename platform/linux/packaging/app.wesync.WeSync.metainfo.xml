@@ -5,7 +5,7 @@
 <component type="desktop-application">
   <id>app.wesync.WeSync</id>
   <metadata_license>MIT</metadata_license>
-  <project_license>MIT</project_license>
+  <project_license>GPL-3.0-only</project_license>
   <name>WeSync</name>
   <summary>Sync files between your devices</summary>
   <description>
@@ -21,7 +21,7 @@
     <category>FileTransfer</category>
     <category>Utility</category>
   </categories>
-  <url type="homepage">https://github.com/syncthing/syncthing</url>
+  <url type="homepage">https://github.com/GithDev/WeSync</url>
   <provides>
     <binary>wesync</binary>
   </provides>

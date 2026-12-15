@@ -12,8 +12,8 @@ section: net
 priority: optional
 maintainer: WeSync <noreply@wesync.local>
 vendor: WeSync
-homepage: https://github.com/syncthing/syncthing
-license: MIT
+homepage: https://github.com/GithDev/WeSync
+license: GPL-3.0-only AND MPL-2.0
 description: |
   Sync files between your devices.
   Bundles the WeSync backend, the desktop GUI, and the Syncthing engine.
