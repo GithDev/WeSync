@@ -13,7 +13,7 @@
 set -euo pipefail
 
 TARGET="${1:-all}"
-SYNCTHING_VERSION="${SYNCTHING_VERSION:-v2.1.1}"
+: "${SYNCTHING_VERSION:?SYNCTHING_VERSION must be set (see Makefile)}"
 SYNCTHING_ARCH="${SYNCTHING_ARCH:-amd64}"
 
 cd /src
