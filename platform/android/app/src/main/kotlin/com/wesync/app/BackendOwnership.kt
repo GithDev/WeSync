@@ -44,6 +44,7 @@ object BackendOwnership : PowerHost {
     private var hostRegistered = false
     private var multicastLock: WifiManager.MulticastLock? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var syncActive = false
 
     // Acquire the backend for [owner], starting it if it isn't already up.
     // Idempotent per owner; safe to call repeatedly.
@@ -60,6 +61,7 @@ object BackendOwnership : PowerHost {
                     Log.w(TAG, "setPowerHost failed", t)
                 }
             }
+            updateMulticastLock()
         }
         startBackendIfReady(app)
     }
@@ -70,6 +72,7 @@ object BackendOwnership : PowerHost {
     fun release(owner: String) {
         val empty = synchronized(lock) {
             owners.remove(owner)
+            updateMulticastLock()
             owners.isEmpty()
         }
         if (!empty) return
@@ -118,7 +121,7 @@ object BackendOwnership : PowerHost {
 
     private fun stopBackend() {
         Log.i(TAG, "stopping Go backend — no UI and no active sync")
-        synchronized(lock) { releaseLocks() }
+        onSyncActive(false)
         try {
             Mobile.stop()
         } catch (t: Throwable) {
@@ -126,48 +129,69 @@ object BackendOwnership : PowerHost {
         }
     }
 
-    // ── PowerHost: the gate pushes desired ST run-state; we hold/release the
-    // radio + CPU. Idempotent and thread-safe (the gate dedupes edges, but the
-    // call lands off the main thread so we guard anyway).
     override fun onSyncActive(active: Boolean) {
         synchronized(lock) {
-            if (active) acquireLocks() else releaseLocks()
+            syncActive = active
+            if (active) acquireWakeLock() else releaseWakeLock()
+            updateMulticastLock()
         }
     }
 
-    private fun acquireLocks() {
+    private fun updateMulticastLock() {
+        val wanted = syncActive || OWNER_UI in owners
+        if (wanted) acquireMulticastLock() else releaseMulticastLock()
+    }
+
+    private fun acquireMulticastLock() {
         val ctx = appContext ?: return
-        if (multicastLock == null) {
-            try {
-                val wifi = ctx.getSystemService(Context.WIFI_SERVICE) as WifiManager
-                multicastLock = wifi.createMulticastLock("wesync-sync").apply {
-                    setReferenceCounted(false)
-                    acquire()
-                }
-            } catch (t: Throwable) {
-                Log.w(TAG, "MulticastLock acquire failed", t)
+        if (multicastLock != null) return
+        try {
+            val wifi = ctx.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            multicastLock = wifi.createMulticastLock("wesync-discovery").apply {
+                setReferenceCounted(false)
+                acquire()
             }
+            Log.i(TAG, "multicast lock held")
+        } catch (t: Throwable) {
+            Log.w(TAG, "MulticastLock acquire failed", t)
         }
-        if (wakeLock == null) {
-            try {
-                val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
-                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wesync:sync").apply {
-                    setReferenceCounted(false)
-                    acquire(WAKELOCK_TIMEOUT_MS)
-                }
-            } catch (t: Throwable) {
-                Log.w(TAG, "WakeLock acquire failed", t)
-            }
-        }
-        Log.i(TAG, "sync locks held")
     }
 
-    private fun releaseLocks() {
-        multicastLock?.let { if (it.isHeld) try { it.release() } catch (_: Throwable) {} }
+    private fun releaseMulticastLock() {
+        val held = multicastLock ?: return
         multicastLock = null
-        wakeLock?.let { if (it.isHeld) try { it.release() } catch (_: Throwable) {} }
+        try {
+            if (held.isHeld) held.release()
+        } catch (t: Throwable) {
+            Log.w(TAG, "MulticastLock release failed", t)
+        }
+        Log.i(TAG, "multicast lock released")
+    }
+
+    private fun acquireWakeLock() {
+        val ctx = appContext ?: return
+        if (wakeLock != null) return
+        try {
+            val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wesync:sync").apply {
+                setReferenceCounted(false)
+                acquire(WAKELOCK_TIMEOUT_MS)
+            }
+            Log.i(TAG, "wake lock held")
+        } catch (t: Throwable) {
+            Log.w(TAG, "WakeLock acquire failed", t)
+        }
+    }
+
+    private fun releaseWakeLock() {
+        val held = wakeLock ?: return
         wakeLock = null
-        Log.i(TAG, "sync locks released")
+        try {
+            if (held.isHeld) held.release()
+        } catch (t: Throwable) {
+            Log.w(TAG, "WakeLock release failed", t)
+        }
+        Log.i(TAG, "wake lock released")
     }
 
     private fun hasStoragePermission(ctx: Context): Boolean {

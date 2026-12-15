@@ -272,27 +272,19 @@ class MainActivity : Activity() {
         if (wv != null && wv.canGoBack()) wv.goBack() else super.onBackPressed()
     }
 
-    private val webBackCallback: OnBackInvokedCallback? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            OnBackInvokedCallback { liveWebView?.goBack() }
-        } else {
-            null
-        }
-    private var webBackRegistered = false
+    private var webBackCallback: OnBackInvokedCallback? = null
 
     private fun syncBackCallback() {
-        val callback = webBackCallback ?: return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         val canGoBack = liveWebView?.canGoBack() == true
-        if (canGoBack && !webBackRegistered) {
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                callback,
-            )
-            webBackRegistered = true
-        } else if (!canGoBack && webBackRegistered) {
-            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
-            webBackRegistered = false
+        val registered = webBackCallback
+        if (canGoBack && registered == null) {
+            val callback = OnBackInvokedCallback { liveWebView?.goBack() }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+            webBackCallback = callback
+        } else if (!canGoBack && registered != null) {
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(registered)
+            webBackCallback = null
         }
     }
 
