@@ -7,16 +7,9 @@ const BG = 'rgb(248,250,252)';
 
 export function RadarBackground({ active }: Props) {
   const arcColor = active ? 'rgba(99,140,255,0.18)' : 'rgba(150,150,150,0.08)';
-  const sweep = {
-    animationName: 'radar-half-spin',
-    animationDuration: '5s',
-    animationTimingFunction: 'linear',
-    animationIterationCount: 'infinite',
-  } as const;
 
   return (
     <>
-      {/* Range rings + sweep line */}
       <svg
         className="absolute inset-0 w-full h-full pointer-events-none"
         viewBox="0 0 520 340"
@@ -32,23 +25,11 @@ export function RadarBackground({ active }: Props) {
             style={{ transition: 'stroke 0.6s ease' }}
           />
         ))}
-        {active && (
-          <line
-            x1="260"
-            y1="340"
-            x2="260"
-            y2="5"
-            stroke="rgba(99,140,255,0.7)"
-            strokeWidth="1.5"
-            style={{ transformOrigin: '260px 340px', ...sweep }}
-          />
-        )}
       </svg>
 
-      {/* Conic sweep afterglow — viewport-sized so it covers all rings */}
       {active && (
         <div
-          className="absolute pointer-events-none"
+          className="absolute pointer-events-none animate-radar-sweep"
           style={{
             width: 'max(220vw, 160vh)',
             height: 'max(220vw, 160vh)',
@@ -56,7 +37,6 @@ export function RadarBackground({ active }: Props) {
             left: 'calc(50% - max(110vw, 80vh))',
             borderRadius: '50%',
             background: `conic-gradient(${BG} 62%, rgba(248,250,252,0) 82%, rgba(99,140,255,0.55) 98%, ${BG} 100%)`,
-            ...sweep,
           }}
         />
       )}
