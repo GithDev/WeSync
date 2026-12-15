@@ -64,16 +64,12 @@ func (a *App) startBackend() {
 		return
 	}
 	log.Printf("app: backend started (pid %d)", cmd.Process.Pid)
-	exited := make(chan struct{})
-	go func() {
-		cmd.Wait() //nolint:errcheck
-		close(exited)
-	}()
+	go cmd.Wait() //nolint:errcheck
 
-	if !waitForBackend(coldStartTimeout, exited) {
+	if !waitForBackend(coldStartTimeout) {
 		log.Printf("app: ERROR — backend did not respond within %s", coldStartTimeout)
 		a.failStartup("WeSync's background service did not start in time.")
-		if !waitForBackend(lateStartTimeout, exited) {
+		if !waitForBackend(lateStartTimeout) {
 			return
 		}
 		log.Printf("app: backend came up late — recovering")
@@ -84,17 +80,13 @@ func (a *App) startBackend() {
 	a.loadUIFromBackend()
 }
 
-func waitForBackend(timeout time.Duration, exited <-chan struct{}) bool {
+func waitForBackend(timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		if isBackendReady() {
 			return true
 		}
-		select {
-		case <-exited:
-			return isBackendReady()
-		case <-time.After(backendPollInterval):
-		}
+		time.Sleep(backendPollInterval)
 	}
 	return isBackendReady()
 }
@@ -163,7 +155,11 @@ func (a *App) showWindow() {
 	if a.window == nil {
 		return
 	}
+	if a.window.IsMinimised() {
+		a.window.UnMinimise()
+	}
 	a.window.Show()
+	a.window.Focus()
 	go a.notifyActive(true)
 }
 

@@ -14,17 +14,26 @@ const (
 	backendAddr = "localhost:47820"
 	backendURL  = "http://localhost:47820"
 
-	linuxDesktopFileID = "app.wesync.WeSync"
+	appID      = "app.wesync.WeSync"
+	hiddenFlag = "--hidden"
 )
 
 func main() {
 	initAppLog()
 	app := NewApp()
-	startHidden := slices.Contains(os.Args[1:], "--hidden")
+	startHidden := slices.Contains(os.Args[1:], hiddenFlag)
 
 	wails := application.New(application.Options{
 		Name: "WeSync",
 		Icon: iconBytes,
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: appID,
+			OnSecondInstanceLaunch: func(launch application.SecondInstanceData) {
+				if !slices.Contains(launch.Args, hiddenFlag) {
+					app.showWindow()
+				}
+			},
+		},
 		Assets: application.AssetOptions{
 			Handler: newProxy(app, backendURL),
 		},
@@ -36,8 +45,8 @@ func main() {
 		},
 		Linux: application.LinuxOptions{
 			DisableQuitOnLastWindowClosed: true,
-			ApplicationID:                 linuxDesktopFileID,
-			ProgramName:                   linuxDesktopFileID,
+			ApplicationID:                 appID,
+			ProgramName:                   appID,
 		},
 	})
 
@@ -46,7 +55,7 @@ func main() {
 		Width:            1100,
 		Height:           760,
 		MinWidth:         480,
-		MinHeight:        600,
+		MinHeight:        480,
 		BackgroundColour: application.NewRGB(248, 250, 252),
 		Hidden:           startHidden,
 	})
@@ -58,6 +67,10 @@ func main() {
 		if app.hideToTrayInsteadOfClosing() {
 			e.Cancel()
 		}
+	})
+
+	wails.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		go fitWindowToScreen(window)
 	})
 
 	runTray(wails, app.showWindow, app.quit)
