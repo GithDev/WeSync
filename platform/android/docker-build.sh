@@ -36,7 +36,7 @@ echo "[docker-build] stamp: ${BUILD_STAMP}"
 # --- 1. gomobile bind: ./mobile -> AAR ---------------------------------------
 echo "[docker-build] gomobile bind -> wesync.aar"
 mkdir -p platform/android/app/libs
-gomobile bind -target=android/arm64 -androidapi=21 \
+gomobile bind -target=android/arm64 -androidapi=24 \
     -ldflags "-X wesync/internal/api.BuildTime=${BUILD_STAMP}" \
     -o platform/android/app/libs/wesync.aar ./mobile
 

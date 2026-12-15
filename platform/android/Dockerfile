@@ -11,11 +11,11 @@
 # Run (from repo root, web already built into mobile/webdist):
 #   podman run --rm -v "$PWD:/src" -v "$PWD/dist/android:/out" wesync-android
 #
-# The committed libsyncthing.so is reused as-is (not rebuilt). web/dist must be
+# libsyncthing.so is built separately (make android-syncthing). web/dist must be
 # built outside the container and copied into mobile/webdist beforehand.
 
 # Fully-qualified so it resolves under podman too (no unqualified-search registries).
-FROM docker.io/library/golang:1.26-bookworm
+FROM docker.io/library/golang:1.26-trixie
 
 # --- Versions (keep in sync with platform/android/app/build.gradle.kts) -------
 #
@@ -39,19 +39,19 @@ FROM docker.io/library/golang:1.26-bookworm
 ENV ANDROID_SDK_ROOT=/opt/android-sdk \
     ANDROID_HOME=/opt/android-sdk \
     NDK_VERSION=28.0.13004108 \
-    BUILD_TOOLS_VERSION=34.0.0 \
-    PLATFORM_VERSION=android-34 \
+    BUILD_TOOLS_VERSION=36.0.0 \
+    PLATFORM_VERSION=android-36 \
     CMDLINE_TOOLS_VERSION=14742923 \
     # Same pseudo-version that go.mod pins for golang.org/x/mobile.
     GOMOBILE_VERSION=v0.0.0-20260602190626-68735029466e \
     DEBIAN_FRONTEND=noninteractive
 
-# --- JDK 17 + tooling ---------------------------------------------------------
+# --- JDK 21 + tooling ---------------------------------------------------------
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-        openjdk-17-jdk-headless unzip git ca-certificates && \
+        openjdk-21-jdk-headless unzip git ca-certificates && \
     rm -rf /var/lib/apt/lists/*
-ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
 
 # --- Android SDK command-line tools ------------------------------------------
 RUN mkdir -p "${ANDROID_SDK_ROOT}/cmdline-tools" && \

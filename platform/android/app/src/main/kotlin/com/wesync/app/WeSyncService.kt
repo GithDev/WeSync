@@ -44,6 +44,12 @@ class WeSyncService : Service() {
         power = PowerController(applicationContext)
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(TAG, "foreground service time limit reached — releasing backend")
+        main.removeCallbacks(releaseUiRunnable)
+        releaseUiRunnable.run()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val notif = SyncNotification.build(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

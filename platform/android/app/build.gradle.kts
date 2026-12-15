@@ -1,6 +1,7 @@
+import com.android.build.api.artifact.SingleArtifact
+
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 
 // --- Versioning: derived from git so releases need no manual edits -----------
@@ -27,15 +28,12 @@ val gitVersionCode: Int =
 
 android {
     namespace = "com.wesync.app"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.wesync.app"
-        // minSdk = 21 matches gomobile's lowest supported API. The AAR was
-        // built with -androidapi=21; raising minSdk above 21 is fine, but
-        // never below.
-        minSdk = 21
-        targetSdk = 34
+        minSdk = 24
+        targetSdk = 36
         versionCode = gitVersionCode
         versionName = gitVersionName
         // arm64-v8a only. (x86_64 was tried for emulator testing but Go's
@@ -79,9 +77,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 
     testOptions {
         // Robolectric needs the merged manifest + resources to stand up a fake
@@ -98,68 +93,42 @@ android {
         // legacy packaging extracts them at install time as real files.
         jniLibs.useLegacyPackaging = true
     }
+}
 
-    applicationVariants.all {
-        val variant = this
-        val publish = tasks.register("publish${variant.name.replaceFirstChar { it.uppercase() }}Apk") {
-            // Copies the freshly-built APK into <repo>/dist/android/ so it
-            // lives alongside dist/windows/ instead of being buried under
-            // platform/android/app/build/outputs/. Renames it to
-            // wesync-<variant>.apk so multiple builds (debug/release) coexist
-            // without clobber. The project now lives at platform/android/, so
-            // the repo root is two levels up (../../) not one.
-            dependsOn("assemble${variant.name.replaceFirstChar { it.uppercase() }}")
-            val distDir = rootProject.layout.projectDirectory.dir("../../dist/android")
+androidComponents {
+    onVariants { variant ->
+        val variantName = variant.name
+        val capitalized = variantName.replaceFirstChar { it.uppercase() }
+        val apkDir = variant.artifacts.get(SingleArtifact.APK)
+        val apkLoader = variant.artifacts.getBuiltArtifactsLoader()
+        val distDir = rootProject.layout.projectDirectory.dir("../../dist/android").asFile
+
+        val publish = tasks.register("publish${capitalized}Apk") {
+            inputs.files(apkDir)
             doLast {
-                val apk = variant.outputs.first().outputFile
-                if (!apk.exists()) {
-                    throw GradleException("APK not found at $apk")
-                }
-                val target = distDir.asFile
-                target.mkdirs()
-                val dest = target.resolve("wesync-${variant.name}.apk")
+                val apk = apkLoader.load(apkDir.get())?.elements?.singleOrNull()?.outputFile
+                    ?.let(::File)
+                    ?: throw GradleException("No single APK found in ${apkDir.get()}")
+                distDir.mkdirs()
+                val dest = distDir.resolve("wesync-$variantName.apk")
                 apk.copyTo(dest, overwrite = true)
                 println("Published APK → ${dest.absolutePath}")
             }
         }
-        // Hook into the standard build chain so any `./gradlew assemble*`
-        // automatically deposits the APK into dist/.
-        tasks.named("assemble${variant.name.replaceFirstChar { it.uppercase() }}").configure {
+        tasks.matching { it.name == "assemble$capitalized" }.configureEach {
             finalizedBy(publish)
         }
     }
 }
 
 dependencies {
-    // Our Go backend, compiled via gomobile bind.
     implementation(files("libs/wesync.aar"))
+    implementation("androidx.appcompat:appcompat:1.8.0")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
 
-    // Standard AndroidX baseline. WebView is in the platform; we just need
-    // AppCompatActivity as the container.
-    implementation("androidx.appcompat:appcompat:1.7.0")
-
-    // WorkManager owns all background-sync scheduling (Doze-aware, survives
-    // reboot, runs the sync as a long-running foreground worker). The -ktx
-    // artifact pulls in kotlinx-coroutines, which CoroutineWorker needs.
-    //
-    // Pinned to 2.9.1: work 2.10+ requires compileSdk 35 + AGP 8.6.0, a
-    // toolchain migration we're deferring. Keep work-testing below in lockstep.
-    implementation("androidx.work:work-runtime-ktx:2.9.1")
-
-    // JVM unit tests for the pure power logic (PowerLogic.kt). These run on
-    // the local JVM — no device, no Robolectric. The android.jar shipped to
-    // unit tests stubs org.json to throw "Stub!", so we add the real
-    // implementation explicitly; on the test classpath it shadows the stub.
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")
-
-    // Robolectric + work-testing let the WorkManager scheduling glue
-    // (SyncScheduler.enqueueFromPlan → real enqueue/cancel) run on the local
-    // JVM with a fake Android runtime — no device. This covers the wiring that
-    // PowerLogicTest's pure planWorks can't: that each wake-plan mode actually
-    // arms the right unique work and a mode switch cancels the stale ones.
-    // work-testing brings SynchronousExecutor + WorkManagerTestInitHelper.
-    testImplementation("org.robolectric:robolectric:4.11.1")
-    testImplementation("androidx.test:core:1.5.0")
-    testImplementation("androidx.work:work-testing:2.9.1")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.test:core:1.7.0")
+    testImplementation("androidx.work:work-testing:2.12.0")
 }

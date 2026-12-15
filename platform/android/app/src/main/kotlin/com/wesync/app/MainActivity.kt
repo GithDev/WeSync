@@ -16,6 +16,11 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.LinearLayout
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import mobile.Mobile
 
 // WeSync Android — entrypoint activity.
@@ -52,9 +57,6 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // startForegroundService exists only on API 26+. On older devices
-        // (minSdk is 21) there's no background-start restriction, so a plain
-        // startService is correct — and the service still calls startForeground.
         val svc = Intent(this, WeSyncService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(svc)
@@ -62,14 +64,11 @@ class MainActivity : Activity() {
             startService(svc)
         }
 
-        @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility =
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.WHITE)
         }
+        keepContentClearOfSystemBars(root)
         setContentView(root)
 
         setup = SetupScreen(this)
@@ -246,7 +245,12 @@ class MainActivity : Activity() {
         liveWebView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                    super.doUpdateVisitedHistory(view, url, isReload)
+                    syncBackCallback()
+                }
+            }
             webChromeClient = WebChromeClient()
             addJavascriptInterface(jsBridge, "WeSync")
             loadUrl("http://127.0.0.1:$port/")
@@ -261,10 +265,54 @@ class MainActivity : Activity() {
         )
     }
 
+    @Deprecated("Only reached below Android 13; newer versions use webBackCallback")
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         val wv = liveWebView
         if (wv != null && wv.canGoBack()) wv.goBack() else super.onBackPressed()
+    }
+
+    private val webBackCallback: OnBackInvokedCallback? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            OnBackInvokedCallback { liveWebView?.goBack() }
+        } else {
+            null
+        }
+    private var webBackRegistered = false
+
+    private fun syncBackCallback() {
+        val callback = webBackCallback ?: return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val canGoBack = liveWebView?.canGoBack() == true
+        if (canGoBack && !webBackRegistered) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                callback,
+            )
+            webBackRegistered = true
+        } else if (!canGoBack && webBackRegistered) {
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
+            webBackRegistered = false
+        }
+    }
+
+    private fun keepContentClearOfSystemBars(content: View) {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            WindowCompat.getInsetsController(window, content).apply {
+                isAppearanceLightStatusBars = true
+                isAppearanceLightNavigationBars = true
+            }
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime(),
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
     }
 
     // ── Bridge-driven actions (called by JsBridge) ────────────────────────

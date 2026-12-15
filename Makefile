@@ -17,7 +17,7 @@
 PODMAN            ?= podman
 ROOT              := $(CURDIR)
 DIST              := $(ROOT)/dist
-SYNCTHING_VERSION ?= v2.1.1
+SYNCTHING_VERSION ?= v2.2.0
 VERSION           ?= 0.1.0
 
 IMAGE_LINUX   := wesync-linux
@@ -59,6 +59,7 @@ help:
 	@echo "  make windows-signed  Same as windows but Authenticode-signed (needs WINDOWS_CERT_PFX + WINDOWS_CERT_PASSWORD)"
 	@echo "  make android         Debug APK                     -> dist/android/  (uses platform/android image)"
 	@echo "  make android-release Signed release APK           -> dist/android/wesync-release.apk  (needs KEYSTORE_* env vars)"
+	@echo "  make android-syncthing Rebuild jniLibs libsyncthing.so for SYNCTHING_VERSION (commit the result)"
 	@echo "  make all             ALL installables: web + flatpak + .deb/.rpm + Windows installer + APK"
 	@echo "  make clean           Remove dist/ artifacts"
 	@echo "  make clean-cache     Remove the cache volumes ($(GOBUILD_VOL), $(GOMOD_VOL), $(NODE_VOL))"
@@ -148,7 +149,7 @@ windows-signed: web image-linux
 
 # ── android (refresh embedded web, then existing android image) ──────────────
 .PHONY: android android-release
-android: image-android
+android: web image-android
 	@mkdir -p "$(DIST)/android"
 	@echo "== refresh mobile/webdist from web/dist =="
 	@rm -rf "$(ROOT)/mobile/webdist" && cp -r "$(ROOT)/web/dist" "$(ROOT)/mobile/webdist"
@@ -156,9 +157,15 @@ android: image-android
 		-v "$(ROOT):/src" -v "$(DIST)/android:/out" \
 		$(IMAGE_ANDROID) assembleDebug
 
+.PHONY: android-syncthing
+android-syncthing: image-android
+	$(PODMAN) run --rm --entrypoint bash \
+		-v "$(ROOT):/src" -e SYNCTHING_VERSION=$(SYNCTHING_VERSION) \
+		$(IMAGE_ANDROID) -c "tr -d '\r' < /src/platform/android/build-syncthing.sh | bash"
+
 # Signed release APK. Requires KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS,
 # KEY_PASSWORD to be set in the environment (CI injects these from secrets).
-android-release: image-android
+android-release: web image-android
 	@mkdir -p "$(DIST)/android" "$(ROOT)/platform/android/app/libs"
 	@rm -rf "$(ROOT)/mobile/webdist" && cp -r "$(ROOT)/web/dist" "$(ROOT)/mobile/webdist"
 	$(PODMAN) run --rm \
