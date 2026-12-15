@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>WeSync</title>
+  <style>
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #f8fafc;
+      font-family: system-ui, sans-serif;
+    }
+    main { max-width: 32rem; padding: 0 2rem; text-align: center; color: #334155; }
+    h1 { font-size: 15px; font-weight: 600; margin: 0 0 .5rem; }
+    p { font-size: 13px; color: #64748b; margin: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>WeSync could not start</h1>
+    <p>{{.Message}} Restart WeSync, and if it keeps happening check wesync.log in the WeSync data folder.</p>
+  </main>
+  <script>
+    (function () {
+      function poll() {
+        fetch('/api/status', { cache: 'no-store' })
+          .then(function (r) {
+            if (r.ok) {
+              location.reload();
+            } else {
+              setTimeout(poll, 2000);
+            }
+          })
+          .catch(function () { setTimeout(poll, 2000); });
+      }
+      setTimeout(poll, 2000);
+    })();
+  </script>
+</body>
+</html>

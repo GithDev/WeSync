@@ -20,19 +20,17 @@ description: |
   Autostarts at login (like the Windows build) and is fully removed on uninstall.
 
 # Pull in the GUI's runtime libraries so `wesync-app` works straight after
-# install (GTK3 + WebKit2GTK 4.1 + appindicator for the tray). Names differ per
+# install (GTK3 + WebKit2GTK 4.1). Names differ per
 # distro family.
 overrides:
   deb:
     depends:
       - libgtk-3-0
       - libwebkit2gtk-4.1-0
-      - libayatana-appindicator3-1
   rpm:
     depends:
       - gtk3
       - webkit2gtk4.1
-      - libappindicator-gtk3
 
 contents:
   # Own the install dir so it's removed (when empty) on uninstall — otherwise an

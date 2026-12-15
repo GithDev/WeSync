@@ -237,8 +237,8 @@ func isLocalHost(host string) bool {
 	return isLocalHostname(strings.Trim(host, "[]"))
 }
 
-// Accept localhost, loopback IPs, and *.localhost (covers wails://wails.localhost
-// used by the Wails WebView2 runtime on Windows).
+// Accept localhost, loopback IPs, and *.localhost (covers http://wails.localhost,
+// the Wails desktop origin on Windows; wails://localhost elsewhere).
 func isLocalHostname(h string) bool {
 	return h == "localhost" || h == "127.0.0.1" || h == "::1" ||
 		strings.HasSuffix(h, ".localhost")

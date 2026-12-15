@@ -15,21 +15,19 @@
 
 # Fully-qualified so it resolves under podman too (no unqualified-search registries).
 # Same base family as platform/android/Dockerfile -> shared base layers.
-FROM docker.io/library/golang:1.25-bookworm
+FROM docker.io/library/golang:1.26-bookworm
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# --- GUI toolchain (Wails: CGO + GTK3 + WebKit2GTK 4.1 + appindicator tray) ----
+# --- GUI toolchain (Wails v3: CGO + GTK3 + WebKit2GTK 4.1) -----------------------
 # The service binary is pure Go (CGO_ENABLED=0) and needs none of this, but the
 # same image builds both targets, so the deps live here once. Package set matches
-# what testdata/wsl-*.sh proved the Wails app links against (gtk-3, webkit2gtk-4.1)
-# plus libayatana-appindicator3 for the fyne.io/systray tray.
+# what the Wails app links against with -tags gtk3 (gtk-3, webkit2gtk-4.1).
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         build-essential pkg-config \
         libgtk-3-dev \
         libwebkit2gtk-4.1-dev \
-        libayatana-appindicator3-dev \
         curl ca-certificates git \
         nsis unzip imagemagick \
         osslsigncode && \

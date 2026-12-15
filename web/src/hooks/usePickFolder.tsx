@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { api } from '../api/client';
+import { isWailsOrigin, wailsPickFolder } from '../api/wails';
 
 interface FallbackState {
   resolve: (path: string | null) => void;
@@ -56,18 +57,9 @@ export function usePickFolder() {
       return new Promise((resolve) => setFallback({ resolve, path: '' }));
     }
 
-    // 2. Wails native picker — available when running inside wesync-app.exe.
-    //    The Wails bridge is injected into every document the WebView loads,
-    //    so window.go is available even after navigating to localhost:47820.
-    const wailsPick = (
-      window as unknown as {
-        go?: { main?: { App?: { PickFolder?: () => Promise<string> } } };
-      }
-    ).go?.main?.App?.PickFolder;
-    if (wailsPick) {
+    if (isWailsOrigin()) {
       try {
-        const path: string = await wailsPick();
-        return path || null;
+        return await wailsPickFolder();
       } catch {
         // fall through to OS picker
       }
@@ -76,7 +68,7 @@ export function usePickFolder() {
     // 3. OS picker via backend API (works on desktop when not a SYSTEM service).
     try {
       const result = await api.pickFolder();
-      return result.path;
+      return result.path || null;
     } catch {
       // 4. Manual text input fallback (headless / service context).
       return new Promise((resolve) => {

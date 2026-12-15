@@ -7,7 +7,7 @@
 # binaries next to this manifest before building).
 #
 # Runtime 47 ships GTK3 + webkit2gtk-4.1 (built against libsoup3) — exactly what
-# the Wails app links (-tags webkit2_41). The whole bundle is co-located in
+# the Wails app links (-tags gtk3). The whole bundle is co-located in
 # /app/bin so wesync finds syncthing beside it (FindSyncthing uses the exe dir).
 app-id: app.wesync.WeSync
 runtime: org.gnome.Platform

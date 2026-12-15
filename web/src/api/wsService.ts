@@ -1,4 +1,5 @@
 import type { Device, IncomingRequest, PendingFolder, WeSyncFolder } from './client';
+import { isWailsOrigin } from './wails';
 
 export interface WSState {
   myID: string;
@@ -58,9 +59,7 @@ class WebSocketService {
   connect(): void {
     if (this.ws) return;
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    // When running inside Wails WebView, location.host is 'wails.localhost' (no port).
-    // Use the known WeSync backend port directly in that case.
-    const host = location.hostname.includes('wails') ? 'localhost:47820' : location.host;
+    const host = isWailsOrigin() ? 'localhost:47820' : location.host;
     const socket = new WebSocket(`${proto}//${host}/api/ws`);
 
     socket.onmessage = (e: MessageEvent) => {

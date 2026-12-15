@@ -7,13 +7,15 @@ import (
 	"testing"
 )
 
-// A static page here leaves the window stuck on "Starting WeSync…" forever,
-// since nothing re-navigates the webview after the backend comes up.
-func TestLoadingPageReloadsItself(t *testing.T) {
+func renderLoadingPage(t *testing.T) *httptest.ResponseRecorder {
+	t.Helper()
 	rec := httptest.NewRecorder()
-	serveLoadingPage(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	servePage(rec, http.StatusOK, loadingPage, struct{ ErrorHeader string }{startupErrorHeader})
+	return rec
+}
 
-	body := rec.Body.String()
+func TestLoadingPageReloadsItself(t *testing.T) {
+	body := renderLoadingPage(t).Body.String()
 
 	if !strings.Contains(body, "location.reload()") {
 		t.Error("loading page never reloads — the window would stay on 'Starting WeSync…' forever")
@@ -24,14 +26,29 @@ func TestLoadingPageReloadsItself(t *testing.T) {
 	if strings.Count(body, "setTimeout(poll") < 2 {
 		t.Error("loading page must retry after a failed/!ok poll, not give up after one attempt")
 	}
+	if !strings.Contains(body, `r.headers.get("`+startupErrorHeader+`")`) {
+		t.Error("loading page does not reload onto the startup error page")
+	}
 }
 
-// Otherwise the reload lands on a cached copy of the loading page.
 func TestLoadingPageIsNotCached(t *testing.T) {
-	rec := httptest.NewRecorder()
-	serveLoadingPage(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-
-	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") {
+	if cc := renderLoadingPage(t).Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") {
 		t.Errorf("Cache-Control = %q, want it to contain no-store", cc)
+	}
+}
+
+func TestErrorPageEscapesMessage(t *testing.T) {
+	rec := httptest.NewRecorder()
+	servePage(rec, http.StatusServiceUnavailable, errorPage, struct{ Message string }{"<b>boom</b>"})
+
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want 503", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "/api/status") || !strings.Contains(body, "location.reload()") {
+		t.Error("error page never recovers once a slow backend comes up")
+	}
+	if strings.Contains(body, "<b>boom</b>") || !strings.Contains(body, "&lt;b&gt;boom&lt;/b&gt;") {
+		t.Error("error message is not HTML-escaped")
 	}
 }

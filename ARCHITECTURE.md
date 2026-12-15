@@ -23,7 +23,7 @@ WeSync runs its **own dedicated Syncthing instance** — a private home dir (its
 
 ```
 main.go                  — service entry point (flags/env, manages Syncthing, starts backend.Run)
-cmd/app/                 — Wails desktop wrapper (tray, window, spawns the service)
+cmd/app/                 — Wails v3 desktop wrapper (tray, window, spawns the service)
 mobile/                  — gomobile bind surface for Android (Go; embeds web/dist)
 web/                     — React + Vite frontend (pages/, components/, state/, api/, hooks/)
 platform/android/        — Android app: Kotlin/Gradle shell over the AAR

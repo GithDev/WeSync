@@ -127,7 +127,7 @@ linux-flatpak: linux image-flatpak
 
 # ── windows (service .exe, cross-compiled from the Linux image) ──────────────
 .PHONY: windows
-windows: image-linux
+windows: web image-linux
 	@mkdir -p "$(DIST)/windows"
 	$(PODMAN) run --rm \
 		-v "$(ROOT):/src" -v "$(DIST)/windows:/out" $(GO_CACHE) \
@@ -137,7 +137,7 @@ windows: image-linux
 # Signed Windows installer. Requires WINDOWS_CERT_PFX (host path to a .pfx file).
 # WINDOWS_CERT_PASSWORD is optional — omit for password-less certificates.
 .PHONY: windows-signed
-windows-signed: image-linux
+windows-signed: web image-linux
 	@mkdir -p "$(DIST)/windows"
 	$(PODMAN) run --rm \
 		-v "$(ROOT):/src" -v "$(DIST)/windows:/out" $(GO_CACHE) \

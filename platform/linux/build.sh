@@ -77,8 +77,8 @@ build_service() {
 
 build_gui() {
     need_web
-    echo "[linux] building wesync-app (Wails GUI, CGO + webkit2_41)"
-    CGO_ENABLED=1 go build -tags "desktop,production,webkit2_41" -o /out/wesync-app ./cmd/app
+    echo "[linux] building wesync-app (Wails GUI, CGO + GTK3)"
+    CGO_ENABLED=1 go build -tags "production,gtk3" -o /out/wesync-app ./cmd/app
     echo "[linux]   -> /out/wesync-app"
 }
 
@@ -102,7 +102,7 @@ fetch_syncthing_windows() {
 }
 
 # Full Windows build in Docker: both exes (pure-Go cross-compile, no CGO/mingw —
-# Wails-on-Windows uses pure-Go go-webview2) + NSIS installer via Linux makensis.
+# Wails-on-Windows is pure Go) + NSIS installer via Linux makensis.
 build_windows() {
     need_web
     local ver="${WESYNC_VERSION:-0.1.0}"
@@ -119,8 +119,8 @@ build_windows() {
     # 3. Windows resources for the GUI exe. `go build` (unlike `wails build`)
     #    embeds NO resources, so we generate a .syso the linker picks up.
     #    CRITICAL: Wails sets the window/taskbar icon at RUNTIME by loading
-    #    RT_GROUP_ICON resource ID 3 (winc.AppIconID; see Wails window.go ->
-    #    NewIconFromResource(instance, 3)). `go-winres simply` names the icon group
+    #    RT_GROUP_ICON resource ID 3 (Wails v3 webview_window_windows.go ->
+    #    NewIconFromResource(..., 3)). `go-winres simply` names the icon group
     #    "APP" (a NAME, not numeric ID 3), so LoadIcon(MAKEINTRESOURCE(3)) returned
     #    nothing and the title bar showed the blank OS placeholder — even though the
     #    file icon looked fine. cmd/app/winres/winres.json pins the icon to #3 and
@@ -136,7 +136,7 @@ build_windows() {
     # 4. GUI exe -> dist/windows (links rsrc_windows_amd64.syso from cmd/app)
     echo "[win] building wesync-app.exe (Wails GUI)"
     GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-        go build -tags "desktop,production" -ldflags="-s -w -H windowsgui" -o /out/wesync-app.exe ./cmd/app
+        go build -tags production -ldflags="-s -w -H windowsgui" -o /out/wesync-app.exe ./cmd/app
     rm -f /src/cmd/app/rsrc_windows_*.syso
     sign_windows_exe /out/wesync-app.exe
 
