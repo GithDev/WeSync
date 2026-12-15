@@ -14,6 +14,10 @@ func (h *Handlers) FolderPick(w http.ResponseWriter, r *http.Request) {
 	if !requireMethod(w, r, http.MethodGet) {
 		return
 	}
+	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
 	path, err := pickFolder()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
