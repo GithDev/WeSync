@@ -71,7 +71,7 @@ help:
 .PHONY: test
 test: image-linux
 	@echo "== backend tests (go test) =="
-	$(PODMAN) run --rm -v "$(ROOT):/src" $(GO_CACHE) \
+	$(PODMAN) run --rm -v "$(ROOT):/src" $(GO_CACHE) -e SYNCTHING_VERSION=$(SYNCTHING_VERSION) \
 		$(IMAGE_LINUX) test
 	@echo "== frontend tests (vitest) =="
 	$(PODMAN) run --rm -w /src/web \
@@ -132,7 +132,7 @@ windows: web image-linux
 	@mkdir -p "$(DIST)/windows"
 	$(PODMAN) run --rm \
 		-v "$(ROOT):/src" -v "$(DIST)/windows:/out" $(GO_CACHE) \
-		-e WESYNC_VERSION=$(VERSION) \
+		-e SYNCTHING_VERSION=$(SYNCTHING_VERSION) -e WESYNC_VERSION=$(VERSION) \
 		$(IMAGE_LINUX) windows
 
 # Signed Windows installer. Requires WINDOWS_CERT_PFX (host path to a .pfx file).
@@ -143,7 +143,7 @@ windows-signed: web image-linux
 	$(PODMAN) run --rm \
 		-v "$(ROOT):/src" -v "$(DIST)/windows:/out" $(GO_CACHE) \
 		-v "$(WINDOWS_CERT_PFX):/cert.pfx:ro" \
-		-e WESYNC_VERSION=$(VERSION) \
+		-e SYNCTHING_VERSION=$(SYNCTHING_VERSION) -e WESYNC_VERSION=$(VERSION) \
 		-e WINDOWS_CERT_PFX=/cert.pfx \
 		$(IMAGE_LINUX) windows
 
